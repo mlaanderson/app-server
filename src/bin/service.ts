@@ -26,11 +26,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import Server from "../lib/server.js";
+import Server from '../lib/server.js';
 import { Validate } from "../lib/configuration_validator.js";
 import { ConfigSearch, Env } from "../lib/config_search.js";
 
-if (fileURLToPath(import.meta.url) === (await fs.realpath(process.argv[1]))) {
+if (fileURLToPath(import.meta.url) === (await fs.realpath(process.argv[1]!))) {
     const CONFIG_PATHS = [
         Env`${'EXPRESS-HTTPD-CONFIG-PATH'}`,
         '/etc/express-httpd/conf.json',
@@ -46,7 +46,7 @@ if (fileURLToPath(import.meta.url) === (await fs.realpath(process.argv[1]))) {
         './.config.json'
     ];
 
-    const package_json = JSON.parse(await fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json')));
+    const package_json = JSON.parse(await fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json'), 'utf-8'));
     let { values } = parseArgs({
         allowPositionals: false,
         options: {
@@ -74,10 +74,16 @@ if (fileURLToPath(import.meta.url) === (await fs.realpath(process.argv[1]))) {
     }
 
     let config_path = await ConfigSearch(CONFIG_PATHS);
+
+    if (!config_path) {
+        console.error('ERROR: No configuration file found');
+        process.exit(-1);
+    }
     let config = await Validate(config_path);
 
     if (!config) {
         console.error('ERROR: Invalid configuration')
+        process.exit(-1);
     } else {
         console.log(`Using configuration from ${config_path}`);
         let server = new Server(config);

@@ -1,4 +1,3 @@
-/// <reference path="../types.d.ts" />
 /**
  * Copyright 2025 Michael Anderson
  * 
@@ -29,20 +28,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Converts a path or URL into a known URL
- * @param {string} path Known path or URL
- * @returns {URL}
  */
-function toUrl(path) {
+function toUrl(knownPath: string): URL {
     try {
-        let result = new URL(path);
+        let result = new URL(knownPath);
         if (result.protocol.length <= 2) {
             // windows drive
-            return pathToFileURL(path);
+            return pathToFileURL(knownPath);
         }
         return result;
     } catch {
         // relative path
-        return pathToFileURL(path.join(__dirname, path));
+        return pathToFileURL(path.join(__dirname, knownPath));
     }
 }
 
@@ -50,12 +47,10 @@ const FAILOVER_SCHEMA = "https://raw.githubusercontent.com/mlaanderson/app-serve
 
 /**
  * Validates the configuration file and returns the object or null
- * @param {string} configPath Path to the configuration file
- * @returns {Promise<AppServer.ServerConfig?>}
  * 
  * @todo Allow URL schema paths
  */
-async function Validate(configPath) {
+async function Validate(configPath: string): Promise<AppServer.ServerConfig | null> {
     try {
         // get the config JSON
         let configContent = await fs.readFile(configPath, { encoding: 'utf-8' });
@@ -79,7 +74,7 @@ async function Validate(configPath) {
             // try one more time to get the schema from this director
             schemaContent = await fs.readFile(path.join(__dirname, 'config.schema.json'));
         }
-        let schema = JSON.parse(schemaContent);
+        let schema = JSON.parse(schemaContent.toString());
 
         // Validate the configuration
         let validationResult = validate(config, schema);
