@@ -1,4 +1,3 @@
-/// <reference path="../types.d.ts" />
 /**
  * Copyright 2025 Michael Anderson
  * 
@@ -34,9 +33,8 @@ import {WebSocketServer} from 'ws';
 
 /**
  * Determines if the file can be read from
- * @param {string} filename File path to test
  */
-async function canRead(filename) {
+async function canRead(filename: string) {
     try {
         await fs.access(filename, fs.constants.R_OK);
         return true;
@@ -47,9 +45,8 @@ async function canRead(filename) {
 
 /**
  * Determines if the file can be written to
- * @param {string} filename File path to test
  */
-async function canWrite(filename) {
+async function canWrite(filename: string) {
     try {
         await fs.access(filename, fs.constants.W_OK);
         return true;
@@ -59,68 +56,71 @@ async function canWrite(filename) {
 }
 
 class Server {
-    /**
-     * 
-     * @param {AppServer.ServerConfig} config 
-     */
-    constructor(config) {
-        /** @type {AppServer.ServerConfig}     */ this.config = config;
-        /** @type {Array<AppServer.AppConfig>} */ this.apps = [];
-        /** @type {Object.<string, AppServer.AppRoute>} */ this.mounted_apps = {};
-        /** @type {Array<() => Promise<void>>} */ this.shutdowns = [];
+    #config: AppServer.ServerConfig;
+    #apps: Array<AppServer.AppConfig>;
+    #mounted_apps: Record<string, AppServer.AppRoute>
+    #shutdowns: Array<() => Promise<void>>;
+    #app: express.Express;
 
-        /** @type {express.Express} */ this.app = express();
+    constructor(config: AppServer.ServerConfig) {
+        this.#config = config;
+        this.#apps = [];
+        this.#mounted_apps = {};
+        this.#shutdowns = [];
+
+        this.#app = express();
 
         // Setup logging
-        this.app.use(morgan('combined'));
+        this.#app.use(morgan('combined'));
 
         // setup HTTPS redirect if configured
-        if (this.config.ssl && this.config.ssl.redirect) {
+        if (this.#config.ssl && this.#config.ssl.redirect) {
             console.log('HTTP requests will be redirected to HTTPS');
-            this.app.use(this.redirectHttp.bind(this));
+            this.#app.use(this.#redirectHttp.bind(this));
         }
     }
 
     /**
      * Redirects HTTP traffic to https
-     * @param {express.Request} request 
-     * @param {express.Response} response 
-     * @param {express.NextFunction} next 
      */
-    redirectHttp(request, response, next) {
+    #redirectHttp(request: express.Request, response: express.Response, next: express.NextFunction) {
         if (request.secure) {
             next();
         } else {
-            response.redirect(`https://${request.hostname}:${this.config.ssl.port}${request.url}`);
+            if (this.#config.ssl) {
+                response.redirect(`https://${request.hostname}:${this.#config.ssl.port}${request.url}`);
+            } else {
+                throw new Error('SSL is not configured, but redirectHttp was called');
+            }
         }
     }
 
-    async scan_apps() {
-        this.apps = [];
+    async #scan_apps() {
+        this.#apps = [];
 
-        if (this.config.standalone) {
-            this.config.standalone.local_path = path.resolve(this.config.standalone.local_path);
+        if (this.#config.standalone) {
+            this.#config.standalone.local_path = path.resolve(this.#config.standalone.local_path);
             
             // mount the app
-            if (await this.mount_app(this.config.standalone)) {
-                this.apps = [this.config.standalone];
+            if (await this.#mount_app(this.#config.standalone)) {
+                this.#apps = [this.#config.standalone];
             } else {
-                console.error(`ERROR: could not mount ${this.config.standalone.web_path}`)
+                console.error(`ERROR: could not mount ${this.#config.standalone.web_path}`)
             }
-        } else {
-            this.config.app_directory = path.resolve(this.config.app_directory);
-            let files = await fs.readdir(this.config.app_directory, { withFileTypes: true, recursive: false });
+        } else if (this.#config.app_directory) {
+            this.#config.app_directory = path.resolve(this.#config.app_directory);
+            let files = await fs.readdir(this.#config.app_directory, { withFileTypes: true, recursive: false });
             for (let file of files) {
                 if (file.isDirectory()) {
-                    let local_path = path.join(this.config.app_directory, file.name);
+                    let local_path = path.join(this.#config.app_directory, file.name);
                     let web_path = '/' + file.name;
                     if (file.name == 'ROOT') {
                         web_path = '/';
                     }
 
                     // mount the app
-                    if (await this.mount_app({ web_path, local_path })) {
-                        this.apps.push({
+                    if (await this.#mount_app({ web_path, local_path })) {
+                        this.#apps.push({
                             web_path,
                             local_path
                         });
@@ -128,36 +128,35 @@ class Server {
                 }
             }
 
-            if (!!this.config.user_folders) {
-                let files = await fs.readdir(this.config.user_folders.user_root, { withFileTypes: true, recursive: false });
+            if (!!this.#config.user_folders) {
+                let files = await fs.readdir(this.#config.user_folders.user_root, { withFileTypes: true, recursive: false });
                 for (let file of files) {
                     if (file.isDirectory()) {
-                        let local_path = path.join(this.config.user_folders.user_root, file.name, this.config.user_folders.public_folder);
+                        let local_path = path.join(this.#config.user_folders.user_root, file.name, this.#config.user_folders.public_folder);
                         if (await canRead(local_path)) {
                             let web_path = `/~${file.name}`;
 
-                            if (await this.mount_app({ web_path, local_path }));
-                            this.apps.push({
-                                web_path, local_path
-                            });
+                            if (await this.#mount_app({ web_path, local_path })) {
+                                this.#apps.push({
+                                    web_path, local_path
+                                });
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (this.apps.length <= 0) {
-            throw new Error(`No applications found in ${this.config.app_directory}`)
+        if (this.#apps.length <= 0) {
+            throw new Error(`No applications found in ${this.#config.app_directory}`)
         }
 
     }
 
     /**
      * Mounts a single app and returns success
-     * @param {AppServer.AppConfig} webapp 
-     * @returns {Promise<boolean>}
      */
-    async mount_app(webapp) {
+    async #mount_app(webapp: AppServer.AppConfig): Promise<boolean> {
         try {
             let filename = path.join(webapp.local_path, 'package.json');
 
@@ -165,9 +164,8 @@ class Server {
 
                 let packageText = await fs.readFile(filename, { encoding: 'utf-8' });
 
-                /** @type {AppServer.PackageJson} */
-                let app_package = JSON.parse(packageText);
-                let module_path = path.join(webapp.local_path, app_package.main);
+                let app_package: AppServer.PackageJson = JSON.parse(packageText);
+                let module_path: string | URL = path.join(webapp.local_path, app_package.main);
 
                 if (os.platform() === 'win32') {
                     // Win32 requires URLS
@@ -175,28 +173,28 @@ class Server {
                 }
                 
 
-                /** @type {AppServer.AppInitializer} */
-                let initializer = (await import(module_path)).default;
+                ///@ts-ignore
+                let initializer: typeof AppServer.AppInitializer = (await import(module_path)).default;
                 let app_object = await initializer(webapp.web_path, webapp.local_path);
 
                 if (app_object.shutdown) {
-                    this.shutdowns.push(app_object.shutdown);
+                    this.#shutdowns.push(app_object.shutdown);
                 }
 
-                this.app.use(webapp.web_path, app_object.router);
+                this.#app.use(webapp.web_path, app_object.router);
                 console.log(`Mounted ${webapp.web_path} from ${webapp.local_path}`);
-                this.mounted_apps[webapp.web_path] = app_object;
-            } else if (this.config.allow_static && (await canRead(webapp.local_path))) {
-                if (this.config.static_folder_list) {
+                this.#mounted_apps[webapp.web_path] = app_object;
+            } else if (this.#config.allow_static && (await canRead(webapp.local_path))) {
+                if (this.#config.static_folder_list) {
                     let router = express.Router();
                     router.use(express.static(webapp.local_path), 
                         serveIndex(webapp.local_path, {icons: true}));
-                    this.app.use(webapp.web_path, router);
-                    this.mounted_apps[webapp.web_path] = {router};
+                    this.#app.use(webapp.web_path, router);
+                    this.#mounted_apps[webapp.web_path] = {router};
                 } else {
                     let router = express.static(webapp.local_path)
-                    this.app.use(webapp.web_path, router);
-                    this.mounted_apps[webapp.web_path] = {router};
+                    this.#app.use(webapp.web_path, router);
+                    this.#mounted_apps[webapp.web_path] = {router};
                 }
                 console.log(`Serving static content from ${webapp.local_path} on ${webapp.web_path}`);
             } else {
@@ -212,65 +210,64 @@ class Server {
 
     async shutdown() {
         console.log('Shutting down applications...');
-        for (let handler of this.shutdowns) {
+        for (let handler of this.#shutdowns) {
             await handler();
         }
         console.log('Shut down complete');
         process.exit(0);
     }
 
-    /**
-     * 
-     * @param {WebSocket} socket 
-     * @param {http.IncomingMessage} request 
-     */
-    handleIncomingWebSocket(socket, request) {
+    handleIncomingWebSocket(client: WebSocket, request: http.IncomingMessage) {
         // find the longest route that is included in request.url
-        let routes = this.apps.filter(app => request.url.startsWith(app.web_path)).map(app => app.web_path);
+        let routes = this.#apps.filter(app => request.url!.startsWith(app.web_path)).map(app => app.web_path);
         routes.sort((a,b) => b.length - a.length);
         if (routes.length > 0) {
-            let app_object = this.mounted_apps[routes[0]];
-            if ('web_socket' in app_object) {
-                if (routes[0] !== '/') {
-                    request.url = request.url.substring(routes[0].length);
-                    if (request.url === '') {
-                        request.url = '/';
+            let app_object: AppServer.AppRoute | undefined = this.#mounted_apps[routes[0]!];
+            if (app_object) {
+                if ('web_sockets' in app_object) {
+                    if (routes[0] !== '/' && request.url) {
+                        request.url = request.url.substring(routes[0]!.length);
+                        if (request.url === '') {
+                            request.url = '/';
+                        }
                     }
+                    app_object.web_sockets(client, request);
                 }
-                app_object.web_socket(socket, request);
             }
         }
     }
 
     async listen() {
-        await this.scan_apps();
+        await this.#scan_apps();
 
-        /** @type {http.Server} */
-        let httpServer;
-        /** @type {https.Server} */
-        let httpsServer;
+        let httpServer: http.Server;
+        let httpsServer: https.Server;
 
         // start http
-        await new Promise(resolve => httpServer = http.createServer(this.app).listen(this.config.port, resolve));
+        httpServer = http.createServer(this.#app);
+        await new Promise<void>(resolve => httpServer.listen(this.#config.port, () => resolve()));
 
-        if (this.config.web_sockets && !this.config.ssl) {
+        if (this.#config.web_sockets && !this.#config.ssl) {
             let wss = new WebSocketServer({ noServer: true });
             httpServer.on('upgrade', (request, socket, head) => {
+                ///@ts-ignore
                 wss.handleUpgrade(request, socket, head, this.handleIncomingWebSocket.bind(this));
             });
         }
 
         // start https
-        if (this.config.ssl) {
+        if (this.#config.ssl && this.#config.ssl.keyFile && this.#config.ssl.certFile && this.#config.ssl.port) {
             let options = {
-                key: await fs.readFile(this.config.ssl.keyFile),
-                cert: await fs.readFile(this.config.ssl.certFile)
+                key: await fs.readFile(this.#config.ssl.keyFile),
+                cert: await fs.readFile(this.#config.ssl.certFile)
             }
 
-            await new Promise(resolve => httpsServer = https.createServer(options, this.app).listen(this.config.ssl.port, resolve));
-            if (this.config.web_sockets) {
+            httpsServer = https.createServer(options, this.#app);
+            await new Promise<void>(resolve => httpsServer.listen(this.#config.ssl!.port, () => resolve()));
+            if (this.#config.web_sockets) {
                 let wss = new WebSocketServer({ noServer: true });
                 httpServer.on('upgrade', (request, socket, head) => {
+                    ///@ts-ignore
                     wss.handleUpgrade(request, socket, head, this.handleIncomingWebSocket.bind(this));
                 });
             }
@@ -289,7 +286,7 @@ class Server {
      */
     get Service() {
         return { 
-            router: this.app,
+            router: this.#app,
             shutdown: this.shutdown
         }
     }
