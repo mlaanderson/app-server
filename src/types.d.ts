@@ -73,7 +73,7 @@ declare namespace AppServer {
     interface AppRoute {
         router: express.Router,
         shutdown?: () => Promise<void>,
-        web_sockets?: (socket: WebSocket, request: http.IncomingMessage) => void
+        web_socket?: (socket: WebSocket, request: http.IncomingMessage) => void
     }
 
     function AppInitializer(web_path: string, local_path: string) : Promise<AppRoute>

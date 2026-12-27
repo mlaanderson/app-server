@@ -43,7 +43,7 @@ function toUrl(knownPath: string): URL {
     }
 }
 
-const FAILOVER_SCHEMA = "https://raw.githubusercontent.com/mlaanderson/app-server/refs/heads/main/lib/config.schema.json";
+const FAILOVER_SCHEMA = "https://raw.githubusercontent.com/mlaanderson/app-server/refs/heads/main/src/lib/config.schema.json";
 
 /**
  * Validates the configuration file and returns the object or null
