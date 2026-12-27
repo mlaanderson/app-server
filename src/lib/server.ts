@@ -224,14 +224,14 @@ class Server {
         if (routes.length > 0) {
             let app_object: AppServer.AppRoute | undefined = this.#mounted_apps[routes[0]!];
             if (app_object) {
-                if ('web_sockets' in app_object) {
+                if ('web_socket' in app_object) {
                     if (routes[0] !== '/' && request.url) {
                         request.url = request.url.substring(routes[0]!.length);
                         if (request.url === '') {
                             request.url = '/';
                         }
                     }
-                    app_object.web_sockets(client, request);
+                    app_object.web_socket(client, request);
                 }
             }
         }
